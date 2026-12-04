@@ -22,15 +22,15 @@ describe('Result', () => {
       expect(result.getError()).toBeUndefined();
     });
 
-    test('without a value is allowed for Result<void>', () => {
-      const result: Result<void> = Result.ok();
+    test('without a value is allowed for Result<void, unknown>', () => {
+      const result: Result<void, unknown> = Result.ok();
       expect(result.isOk()).toBe(true);
       expect(result.getValue()).toBeUndefined();
     });
 
-    test('without a value is NOT assignable to Result<number>', () => {
+    test('without a value is NOT assignable to Result<number, unknown>', () => {
       // @ts-expect-error: a missing value must not satisfy Result<number>
-      const result: Result<number> = Result.ok();
+      const result: Result<number, unknown> = Result.ok();
     });
   });
 
@@ -53,11 +53,22 @@ describe('Result', () => {
     test('getError', () => {
       expect(result.getError()).toBe(error);
     });
+
+    test('without a value is allowed for Result<unkown, void>', () => {
+      const result: Result<unknown, void> = Result.error();
+      expect(result.isError()).toBe(true);
+      expect(result.getError()).toBeUndefined();
+    });
+
+    test('without a value is NOT assignable to Result<unkown, string>', () => {
+      // @ts-expect-error: a missing value must not satisfy Result<unkown, string>
+      const result: Result<unkown, string> = Result.error();
+    });
   });
 
   describe('Type narrowing', () => {
-    const createResult = (valid: boolean): Result<number> => {
-      return valid ? Result.ok(10) : Result.error(new Error('message'));
+    const createResult = (valid: boolean): Result<number, string> => {
+      return valid ? Result.ok(10) : Result.error('message');
     };
 
     test('isOk() narrows both branches', () => {
@@ -68,8 +79,8 @@ describe('Result', () => {
           expectTypeOf(result.getValue()).toEqualTypeOf<number>();
           expect(result.getValue()).toBe(10);
         } else {
-          expectTypeOf(result.getError()).toEqualTypeOf<Error>();
-          expect(result.getError()).toBeInstanceOf(Error);
+          expectTypeOf(result.getError()).toEqualTypeOf<string>();
+          expect(result.getError()).toBe('message');
         }
       }
     });
@@ -79,8 +90,8 @@ describe('Result', () => {
         const result = createResult(valid);
 
         if (result.isError()) {
-          expectTypeOf(result.getError()).toEqualTypeOf<Error>();
-          expect(result.getError()).toBeInstanceOf(Error);
+          expectTypeOf(result.getError()).toEqualTypeOf<string>();
+          expect(result.getError()).toBe('message');
         } else {
           expectTypeOf(result.getValue()).toEqualTypeOf<number>();
           expect(result.getValue()).toBe(10);
@@ -90,13 +101,13 @@ describe('Result', () => {
   });
 
   describe('match', () => {
-    const createResult = (valid: boolean): Result<number> =>
-      valid ? Result.ok(10) : Result.error(new Error('message'));
+    const createResult = (valid: boolean): Result<number, string> =>
+      valid ? Result.ok(10) : Result.error('message');
 
     describe('on an ok result', () => {
       test('calls only the ok handler, with the value', () => {
         const ok = vi.fn((v: number) => v * 2);
-        const error = vi.fn((e: Error) => e.message);
+        const error = vi.fn((e: string) => e);
 
         createResult(true).match({ ok, error });
 
@@ -120,7 +131,7 @@ describe('Result', () => {
         const err = new Error('boom');
         const ok = vi.fn((v: number) => v);
         const error = vi.fn((e: Error) => e.message);
-        const result: Result<number> = Result.error(err);
+        const result: Result<number, Error> = Result.error(err);
 
         result.match({ ok, error });
 
@@ -132,7 +143,7 @@ describe('Result', () => {
       test('returns the error handler return value', () => {
         const output = createResult(false).match({
           ok: () => 'ok',
-          error: (e) => `failed: ${e.message}`,
+          error: (e) => `failed: ${e}`,
         });
 
         expect(output).toBe('failed: message');
@@ -152,13 +163,22 @@ describe('Result', () => {
         },
       );
 
-      test('passes undefined to ok for Result<void>', () => {
+      test('passes undefined to ok for Result<void, any>', () => {
         const ok = vi.fn();
-        const result: Result<void> = Result.ok();
+        const result: Result<void, void> = Result.ok();
 
         result.match({ ok, error: () => {} });
 
         expect(ok).toHaveBeenCalledWith(undefined);
+      });
+
+      test('passes undefined to error for Result<unknown, void>', () => {
+        const error = vi.fn();
+        const result: Result<any, void> = Result.error();
+
+        result.match({ ok: () => {}, error });
+
+        expect(error).toHaveBeenCalledWith(undefined);
       });
 
       test('does not swallow errors thrown by a handler', () => {
@@ -180,7 +200,7 @@ describe('Result', () => {
             expectTypeOf(v).toEqualTypeOf<number>();
           },
           error: (e) => {
-            expectTypeOf(e).toEqualTypeOf<Error>();
+            expectTypeOf(e).toEqualTypeOf<string>();
           },
         });
       });
@@ -188,7 +208,7 @@ describe('Result', () => {
       test('returns a union when handlers return different types', () => {
         const output = createResult(true).match({
           ok: (v) => v,
-          error: (e) => e.message,
+          error: (e) => e,
         });
 
         expectTypeOf(output).toEqualTypeOf<number | string>();
