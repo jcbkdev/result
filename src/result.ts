@@ -62,6 +62,20 @@ class ResultImpl<T, E> {
       return error(this.getError() as E);
     }
   }
+
+  static try<T>(fn: () => T): Result<T, unknown>;
+  static try<T, E>(fn: () => T, onCatch: (error?: unknown) => E): Result<T, E>;
+  static try<T, E>(
+    fn: () => T,
+    onCatch?: (error?: unknown) => E,
+  ): Result<T, E | unknown> {
+    try {
+      return Result.ok(fn());
+    } catch (e) {
+      if (onCatch === undefined) return Result.error(e);
+      return Result.error(onCatch(e));
+    }
+  }
 }
 
 export const Result = ResultImpl;
