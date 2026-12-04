@@ -1,6 +1,6 @@
 {
   "name": "@jcbkdev/result",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "description": "A Result type for TypeScript that makes errors explicit in function signatures",
   "main": "./dist/index.cjs",
