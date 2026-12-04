@@ -91,12 +91,13 @@ if (result.isError()) {
 
 ### Creating a result
 
-| Method                | Description                                                       |
-| --------------------- | ----------------------------------------------------------------- |
-| `Result.ok()`         | Creates a successful result with no value, where `T` is `void`.   |
-| `Result.ok(value)`    | Creates a successful result, holding a value.                     |
-| `Result.error()`      | Creates a failed result with no error value, where `E` is `void`. |
-| `Result.error(error)` | Creates a failed result holding an error of type `E`.             |
+| Method                     | Description                                                                                                                                             |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Result.ok()`              | Creates a successful result with no value, where `T` is `void`.                                                                                         |
+| `Result.ok(value)`         | Creates a successful result, holding a value.                                                                                                           |
+| `Result.error()`           | Creates a failed result with no error value, where `E` is `void`.                                                                                       |
+| `Result.error(error)`      | Creates a failed result holding an error of type `E`.                                                                                                   |
+| `Result.try(fn, onCatch?)` | Runs `fn` and returns its value as a success. If `fn` throws, returns a failure holding the thrown value, or the return value of `onCatch` if provided. |
 
 ### Inspecting a result
 
@@ -141,20 +142,42 @@ const message = parseAge(input).match({
 
 Use `isOk()` / `isError()` instead when you need to return early or run statements in a branch rather than produce a value.
 
-### Using try/catch
+### Using Result.try
 
-A function that returns a `Result` should not throw. To use code that can throw, such as the `URL` constructor, catch the exception and return it as a failure:
+A function that returns a `Result` should not throw. To use code that can throw, such as the `URL` constructor, wrap it in `Result.try` instead of writing a `try/catch` block. It calls `fn` and returns its value as a success, or a failure if `fn` throws:
 
 ```ts
-function parseUrl(input: string): Result<URL, string> {
-  try {
-    return Result.ok(new URL(input));
-  } catch (error) {
-    // Any value can be thrown in JavaScript, so make sure a string is returned
-    return Result.error(error instanceof Error ? error.message : String(error));
-  }
+function parseUrl(input: string): Result<URL, unknown> {
+  return Result.try(() => new URL(input));
 }
 ```
+
+Without `onCatch`, the thrown value is kept as the error. Any value can be thrown in JavaScript, so it is typed as `unknown`. This is the same as writing `catch (e) { return Result.error(e) }`.
+
+To control the error, pass `onCatch`. It is called with the thrown value when `fn` throws, and its return value becomes the error of the failed result:
+
+```ts
+function parseUrl(input: string): Result<URL, Error> {
+  return Result.try(
+    () => new URL(input),
+    (error) => (error instanceof Error ? error : new Error(String(error))),
+  );
+}
+```
+
+The error type is inferred from the return type of `onCatch`, so it can be any type, such as a string or your own error class:
+
+```ts
+class InvalidUrlError extends Error {}
+
+const result = Result.try(
+  () => new URL(input),
+  () => new InvalidUrlError(`Invalid URL: ${input}`),
+);
+// Result<URL, InvalidUrlError>
+```
+
+`Result.try` only catches errors thrown by `fn`. If `onCatch` itself throws, that error is not caught.
 
 ### Results without a value
 

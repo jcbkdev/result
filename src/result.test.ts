@@ -229,4 +229,224 @@ describe('Result', () => {
       });
     });
   });
+
+  describe('Result.try', () => {
+    describe('when fn succeeds', () => {
+      test('returns an ok result with the value', () => {
+        const result = Result.try(() => 10);
+
+        expect(result.isOk()).toBe(true);
+        expect(result.isError()).toBe(false);
+        expect(result.getValue()).toBe(10);
+        expect(result.getError()).toBeUndefined();
+      });
+
+      test('calls fn exactly once', () => {
+        const fn = vi.fn(() => 10);
+
+        Result.try(fn);
+
+        expect(fn).toHaveBeenCalledTimes(1);
+      });
+
+      test('does not call onCatch', () => {
+        const onCatch = vi.fn(() => 'handled');
+
+        Result.try(() => 10, onCatch);
+
+        expect(onCatch).not.toHaveBeenCalled();
+      });
+
+      test.each([0, '', false, undefined, null])(
+        'treats falsy return value %j as ok',
+        (value) => {
+          const result = Result.try(() => value);
+
+          expect(result.isOk()).toBe(true);
+          expect(result.getValue()).toBe(value);
+        },
+      );
+    });
+
+    describe('when fn throws', () => {
+      describe('without onCatch', () => {
+        test('returns an error result', () => {
+          const result = Result.try(() => {
+            throw new Error('boom');
+          });
+
+          expect(result.isOk()).toBe(false);
+          expect(result.isError()).toBe(true);
+          expect(result.getValue()).toBeUndefined();
+        });
+
+        test('keeps the thrown Error as the error', () => {
+          const thrown = new Error('boom');
+
+          const result = Result.try(() => {
+            throw thrown;
+          });
+
+          expect(result.getError()).toBe(thrown);
+        });
+
+        test.each([new Error('boom'), 'string', 42, 0, '', false, null])(
+          'keeps the thrown value %j as the error',
+          (thrown) => {
+            const result = Result.try(() => {
+              throw thrown;
+            });
+
+            expect(result.isError()).toBe(true);
+            expect(result.getError()).toBe(thrown);
+          },
+        );
+
+        test('returns an error result when throwing undefined', () => {
+          const result = Result.try(() => {
+            throw undefined;
+          });
+
+          expect(result.isError()).toBe(true);
+          expect(result.getError()).toBeUndefined();
+        });
+      });
+
+      describe('with onCatch', () => {
+        test('calls onCatch exactly once with the thrown value', () => {
+          const thrown = new Error('boom');
+          const onCatch = vi.fn((_?: unknown) => 'handled');
+
+          Result.try(() => {
+            throw thrown;
+          }, onCatch);
+
+          expect(onCatch).toHaveBeenCalledTimes(1);
+          expect(onCatch).toHaveBeenCalledWith(thrown);
+        });
+
+        test('passes non-Error thrown values untouched', () => {
+          const onCatch = vi.fn((_?: unknown) => 'handled');
+
+          Result.try(() => {
+            throw 'just a string';
+          }, onCatch);
+
+          expect(onCatch).toHaveBeenCalledWith('just a string');
+        });
+
+        test('returns an error result holding the onCatch return value', () => {
+          const result = Result.try(
+            () => {
+              throw new Error('boom');
+            },
+            () => 'mapped',
+          );
+
+          expect(result.isError()).toBe(true);
+          expect(result.getError()).toBe('mapped');
+          expect(result.getValue()).toBeUndefined();
+        });
+
+        test('does not replace the thrown value when onCatch returns undefined', () => {
+          const result = Result.try(
+            () => {
+              throw new Error('boom');
+            },
+            () => undefined,
+          );
+
+          expect(result.isError()).toBe(true);
+          expect(result.getError()).toBeUndefined();
+        });
+
+        test('can return a custom error class', () => {
+          class DomainError extends Error {}
+
+          const result = Result.try(
+            () => {
+              throw new Error('boom');
+            },
+            (e) => new DomainError((e as Error).message),
+          );
+
+          expect(result.getError()).toBeInstanceOf(DomainError);
+          expect(result.getError()?.message).toBe('boom');
+        });
+
+        test('does not swallow errors thrown by onCatch', () => {
+          expect(() =>
+            Result.try(
+              () => {
+                throw new Error('boom');
+              },
+              () => {
+                throw new Error('handler failed');
+              },
+            ),
+          ).toThrow('handler failed');
+        });
+      });
+    });
+
+    describe('types', () => {
+      test('without onCatch returns Result<T, unknown>', () => {
+        const result = Result.try(() => 10);
+
+        expectTypeOf(result).toEqualTypeOf<Result<number, unknown>>();
+      });
+
+      test('infers T from the return type of fn', () => {
+        const result = Result.try(() => ({ id: '1', name: 'Ada' }));
+
+        expectTypeOf(result).toEqualTypeOf<
+          Result<{ id: string; name: string }, unknown>
+        >();
+      });
+
+      test('with onCatch infers E from its return type', () => {
+        const result = Result.try(
+          () => 10,
+          () => 'oops' as const,
+        );
+
+        expectTypeOf(result).toEqualTypeOf<Result<number, 'oops'>>();
+      });
+
+      test('accepts explicit generics', () => {
+        const result = Result.try<number, string>(
+          () => 10,
+          () => 'oops',
+        );
+
+        expectTypeOf(result).toEqualTypeOf<Result<number, string>>();
+      });
+
+      test('an explicit E requires onCatch', () => {
+        // @ts-expect-error: onCatch is required when E is given
+        Result.try<number, string>(() => 10);
+      });
+
+      test('an onCatch returning the wrong type is rejected', () => {
+        Result.try<number, string>(
+          () => 10,
+          // @ts-expect-error: onCatch must return E
+          () => 42,
+        );
+      });
+
+      test('narrows like any other result', () => {
+        const result = Result.try(
+          () => 10,
+          () => 'oops',
+        );
+
+        if (result.isOk()) {
+          expectTypeOf(result.getValue()).toEqualTypeOf<number>();
+        } else {
+          expectTypeOf(result.getError()).toEqualTypeOf<string>();
+        }
+      });
+    });
+  });
 });
